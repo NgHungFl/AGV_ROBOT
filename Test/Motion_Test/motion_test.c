@@ -157,16 +157,12 @@ void MotionTest_Init(MotionTest_t test)
 {
     static const AGV_Segment_t seg_straight =
     {
-        .target_mm = 2000.0f, .cruise_mm_s = 500.0f, .line_follow = 0,
-        .stop_on_line_end = 0, .slow_dist_mm = 0.0f,
-        .slow_speed_mm_s = 0.0f, .overrun_mm = 0.0f
+        .target_mm = 2000.0f, .cruise_mm_s = 500.0f, .line_follow = 0
     };
 
     static const AGV_Segment_t seg_follow =
     {
-        .target_mm = 3000.0f, .cruise_mm_s = AGV_CRUISE_SPEED_MM_S, .line_follow = 1,
-        .stop_on_line_end = 0, .slow_dist_mm = 0.0f,
-        .slow_speed_mm_s = 0.0f, .overrun_mm = 0.0f
+        .target_mm = 3000.0f, .cruise_mm_s = AGV_CRUISE_SPEED_MM_S, .line_follow = 1
     };
 
     test_id  = test;
@@ -292,7 +288,7 @@ void MotionTest_Run(void)
                         (unsigned)LineSensor_GetData()->status);
     }
 
-    if (AGV_Motion_GetState() != AGV_MOTION_RUNNING)
+    if (AGV_Motion_GetState() == AGV_MOTION_ARRIVED)
     {
         HAL_Delay(500);
 

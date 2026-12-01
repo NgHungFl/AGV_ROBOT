@@ -17,10 +17,10 @@ static float s_origin   = 0.0f;
 static float s_now      = 0.0f;
 static float v_ref      = 0.0f;
 static float omega_cmd  = 0.0f;
-static float end_s      = 0.0f;
 
-static uint8_t end_latched  = 0;
-static uint8_t lost_samples = 0;
+static LinePreference_t pending_branch = LINE_PREF_NONE;
+static uint8_t line_state_samples = 0;
+static uint8_t load_marker_samples = 0;
 
 /* ================= HAM NOI BO ================= */
 
@@ -39,6 +39,79 @@ static float Limit(float x, float lim)
     return x;
 }
 
+static uint8_t AGV_Motion_LoadMarkerDetected(const LineSensor_Data_t *line)
+{
+    const uint16_t threshold = AGV_LOAD_MARKER_BLACK_THRESHOLD;
+
+    /* Dung gia tri chuan hoa tung mat, doc tu S1 (trai) den S5 (phai). */
+    if ((line->value[0] >= threshold) ||
+        (line->value[1] < threshold) ||
+        (line->value[2] < threshold) ||
+        (line->value[3] < threshold) ||
+        (line->value[4] >= threshold))
+    {
+        load_marker_samples = 0U;
+        return 0U;
+    }
+
+    load_marker_samples++;
+    return (load_marker_samples >= AGV_LOAD_MARKER_CONFIRM_SAMPLES);
+}
+
+static uint8_t AGV_Motion_ForkDetected(const LineSensor_Data_t *line)
+{
+    return (line->value[2] < LINE_DETECT_THRESHOLD) &&
+           (line->value[1] >= LINE_DETECT_THRESHOLD) &&
+           (line->value[3] >= LINE_DETECT_THRESHOLD);
+}
+
+static void AGV_Motion_Stop(AGV_MotionState_t state)
+{
+    v_ref = 0.0f;
+    omega_cmd = 0.0f;
+    WheelControl_Hold();
+    motion_state = state;
+}
+
+static uint8_t AGV_Motion_UpdateLineState(LineStatus_t line_status)
+{
+    if (motion_state == AGV_MOTION_WAIT_LINE)
+    {
+        if (line_status == LINE_LOST)
+        {
+            line_state_samples = 0U;
+            return 0U;
+        }
+
+        if (++line_state_samples < AGV_LINE_RESUME_SAMPLES)
+        {
+            return 0U;
+        }
+
+        line_state_samples = 0U;
+        motion_state = AGV_MOTION_RUNNING;
+        return 1U;
+    }
+
+    if (line_status == LINE_DETECTED)
+    {
+        line_state_samples = 0U;
+        return 1U;
+    }
+
+    if (++line_state_samples < AGV_LINE_PAUSE_SAMPLES)
+    {
+        return 1U;
+    }
+
+    line_state_samples = 0U;
+    load_marker_samples = 0U;
+    MotionProfile_ResetSpeed();
+    LineTracking_Reset();
+    AGV_Motion_Stop(AGV_MOTION_WAIT_LINE);
+    return 0U;
+}
+
 /* ================= KHOI TAO ================= */
 
 void AGV_Motion_Init(void)
@@ -47,11 +120,6 @@ void AGV_Motion_Init(void)
 
     LineTracking_Reset();
     WheelControl_Init();
-}
-
-void AGV_Motion_SetBranch(LinePreference_t pref)
-{
-    LineSensor_SetPreference(pref);
 }
 
 void AGV_Motion_Start(const AGV_Segment_t *segment)
@@ -64,20 +132,22 @@ void AGV_Motion_Start(const AGV_Segment_t *segment)
 
     s_origin = Encoder_GetCenterDistance();
 
+    LineSensor_SetPreference(LINE_PREF_NONE);
     LineTracking_Reset();
 
-    if (seg.stop_on_line_end)
+    if (seg.use_cruise_profile)
     {
-        MotionProfile_Start(seg.target_mm + seg.overrun_mm, seg.cruise_mm_s);
+        MotionProfile_StartCruise(seg.cruise_mm_s);
     }
     else
     {
         MotionProfile_Start(seg.target_mm, seg.cruise_mm_s);
     }
 
-    end_latched  = 0;
-    lost_samples = 0;
-    end_s        = 0.0f;
+    pending_branch = seg.branch_at_fork;
+    line_state_samples = 0;
+    load_marker_samples = 0;
+    s_now        = 0.0f;
     v_ref        = 0.0f;
     omega_cmd    = 0.0f;
 
@@ -102,34 +172,29 @@ static void AGV_Motion_Run(float dt)
 
     s_now = Encoder_GetCenterDistance() - s_origin;
 
-    /* ---------- 1. PHAT HIEN CUOI LINE ---------- */
+    if (seg.line_follow && !AGV_Motion_UpdateLineState(line->status))
+    {
+        return;
+    }
 
-    if ((seg.stop_on_line_end != 0) && (end_latched == 0))
+    /* ---------- 1. TIEP CAN DICH VA KIEM TRA CAM BIEN ---------- */
+
+    if (seg.use_cruise_profile)
     {
         MotionProfile_SetCruise(
             (s_now >= zone) ? seg.slow_speed_mm_s : seg.cruise_mm_s);
+    }
 
-        if (line->status == LINE_LOST)
-        {
-            if (lost_samples < 255U)
-            {
-                lost_samples++;
-            }
-        }
-        else
-        {
-            lost_samples = 0;
-        }
+    if (seg.stop_on_load_marker && AGV_Motion_LoadMarkerDetected(line))
+    {
+        AGV_Motion_Stop(AGV_MOTION_ARRIVED);
+        return;
+    }
 
-        if ((s_now >= (zone - AGV_END_DETECT_MARGIN_MM)) &&
-            (lost_samples >= AGV_END_CONFIRM_SAMPLES))
-        {
-            end_latched = 1;
-            end_s       = s_now;
-
-            MotionProfile_SetDecel(AGV_END_DECEL_MM_S2);
-            MotionProfile_SetTarget(s_now + AGV_END_EXTRA_MM);
-        }
+    if (pending_branch != LINE_PREF_NONE && AGV_Motion_ForkDetected(line))
+    {
+        LineSensor_SetPreference(pending_branch);
+        pending_branch = LINE_PREF_NONE;
     }
 
     /* ---------- 2. QUY DAO VAN TOC / DUNG VI TRI ---------- */
@@ -138,43 +203,19 @@ static void AGV_Motion_Run(float dt)
 
     if (MotionProfile_IsDone())
     {
-        WheelControl_Hold();
-
-        if (end_latched)
-        {
-            motion_state = AGV_MOTION_LINE_END;
-        }
-        else if (seg.stop_on_line_end)
-        {
-            motion_state = AGV_MOTION_FAULT;   /* qua dich ma khong thay cuoi line */
-        }
-        else
-        {
-            motion_state = AGV_MOTION_ARRIVED;
-        }
-
+        AGV_Motion_Stop(AGV_MOTION_ARRIVED);
         return;
     }
 
     /* ---------- 3. BAM LINE ---------- */
 
-    if ((end_latched != 0) || (seg.line_follow == 0))
+    if (seg.line_follow == 0)
     {
         omega_cmd = 0.0f;
     }
     else
     {
         omega_cmd = LineTracking_Compute(dt, v_meas, w_meas);
-
-        /* Mat line qua lau ngoai vung cuoi -> loi */
-        if ((LineTracking_GetLostTime() > AGV_LOST_TIMEOUT_S) &&
-            ((seg.stop_on_line_end == 0) ||
-             (s_now < (zone - AGV_END_DETECT_MARGIN_MM))))
-        {
-            WheelControl_Hold();
-            motion_state = AGV_MOTION_FAULT;
-            return;
-        }
     }
 
     /* ---------- 4. GIAM TOC KHI LECH LINE ---------- */
@@ -215,7 +256,7 @@ void AGV_Motion_Tick(void)
 
     LineSensor_Update();
 
-    if (motion_state == AGV_MOTION_RUNNING)
+    if (motion_state == AGV_MOTION_RUNNING || motion_state == AGV_MOTION_WAIT_LINE)
     {
         AGV_Motion_Run(ROBOT_CONTROL_DT_S);
     }
@@ -247,9 +288,4 @@ float AGV_Motion_GetSpeedRef(void)
 float AGV_Motion_GetOmegaCmd(void)
 {
     return omega_cmd;
-}
-
-float AGV_Motion_GetEndDistance(void)
-{
-    return end_s;
 }

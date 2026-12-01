@@ -47,7 +47,7 @@ File nen doc dau tien:
 
 ## 3. Luong khoi dong va chu ky 10 ms
 
-Trong che do nhiem vu, `main()` khoi tao clock/peripheral, UART, line sensor, motor, encoder, TCS34725, motion control va timer TIM2. Sau do:
+Khi khởi động, `main()` khởi tạo ngoại vi, UART và cảm biến line. Firmware nạp hiệu chuẩn từ flash nếu dữ liệu còn hợp lệ. Khi chưa có dữ liệu hợp lệ hoặc người dùng nhấn NRST, firmware đo lại hai mặt trắng và đen trước khi khởi tạo động cơ. Trong chế độ nhiệm vụ, sau bước hiệu chuẩn, `main()` khởi tạo động cơ, encoder, TCS34725, bộ điều khiển chuyển động và timer TIM2.
 
 - Vong `while (1)` goi `AGV_Mission_Run()` de xu ly state machine va in telemetry.
 - Ngat TIM2 goi `AGV_Motion_Tick()` theo chu ky 10 ms de cap nhat encoder, line va cac vong dieu khien.
@@ -81,34 +81,35 @@ $$
 May trang thai trong `App/AGV_Mission/agv_mission.c`:
 
 1. **`MISSION_WAIT_START`**: cho `AGV_START_DELAY_MS`. Neu TCS34725 khong khoi tao duoc thi chuyen sang fault.
-2. **`MISSION_GO_LOAD`**: xe bam line den `AGV_LOAD_ZONE_DIST_MM`. Trong luc di, `LoadDetect_UpdateBaseline()` theo doi muc sang nen.
+2. **`MISSION_GO_LOAD`** đưa xe bám line và dò vạch ngang ngay từ khi bắt đầu chạy. Trong lúc đi, `LoadDetect_UpdateBaseline()` theo dõi mức sáng nền.
 3. **`MISSION_WAIT_LOAD`**: xe da dung tai vung hang; cap nhat mau, xac nhan vat the va phan loai do/xanh.
-4. **`MISSION_LOAD_SETTLE`**: cho nguoi rut tay/cho hang on dinh trong `AGV_LOAD_SETTLE_MS`.
-5. **`MISSION_GO_END`**: chon `AGV_BRANCH_RED` hoac `AGV_BRANCH_BLUE`, bam nhanh tuong ung va chay den cuoi line.
-6. **`MISSION_DONE`**: hoan tat.
-7. **`MISSION_FAULT`**: loi cam bien mau, mat line qua lau hoac khong tim thay cuoi line theo quy dinh.
+4. **`MISSION_LOAD_SETTLE`** giữ phanh 1 giây sau khi xác nhận hàng và màu để người đặt hàng rút tay.
+5. **`MISSION_GO_END`** cho xe bám line trở lại. Khi S3 thấy trắng và hai mắt sát bên S2, S4 thấy đen, xe bắt đầu ưu tiên nhánh trái cho hàng đỏ hoặc nhánh phải cho hàng xanh.
+6. **`MISSION_FAULT`** báo lỗi khi khởi tạo cảm biến màu thất bại.
+
+Trong mọi chế độ bám line, xe giữ phanh khi cả năm mắt đều dưới ngưỡng dò vạch 350/1000 trong hai chu kỳ liên tiếp. Log nhiệm vụ hiển thị `ST=3` trong lúc chờ. Khi ít nhất một mắt thấy vạch trong hai chu kỳ liên tiếp, xe tăng tốc lại từ 0 trên đoạn đang chạy. Nền trắng ở cuối đường cũng đưa xe vào trạng thái chờ vạch.
 
 Hai doan duong mac dinh:
 
-- Den khu vuc hang: `target_mm = AGV_LOAD_ZONE_DIST_MM`, bam line, dung theo odometry.
-- Tu khu hang den cuoi: `target_mm = AGV_END_PATH_LENGTH_MM`, bat phat hien cuoi line, giam toc gan cuoi va co gioi han overrun.
+- Từ lúc xuất phát, xe phanh khi nhận vạch ngang 50 mm. Mẫu xác nhận yêu cầu S2/S3/S4 đạt ngưỡng đen 700/1000 và S1/S5 dưới ngưỡng trong hai lần cập nhật liên tiếp. Nếu chưa gặp vạch khi encoder đạt 1.750 mm, xe giảm về tốc độ đặt 120 mm/s và tiếp tục bám line.
+- Sau khi rời điểm tải hàng, xe giảm về tốc độ đặt 150 mm/s khi encoder đạt 4.560 mm và vẫn bám line tới tín hiệu dừng. Cả hai mốc giảm tốc đều tính từ nơi xe bắt đầu đoạn tương ứng. Nếu đặt xe trước vạch tải ở một vị trí khác trên line, cảm biến vẫn có thể bắt được vạch trước mốc giảm tốc.
 
 Mot tick motion trong `App/AGV_Motion/agv_motion.c` co thu tu:
 
 1. Cap nhat encoder.
 2. Cap nhat du lieu 5 mat line.
-3. Cap nhat quang duong va van toc profile.
+3. Cập nhật quãng đường, kiểm tra vạch tải hàng hoặc cuối line rồi cập nhật vận tốc đặt.
 4. Tinh `omega_cmd` tu bo bam line, neu doan duong yeu cau bam line.
 5. Giam toc theo do lech line, gioi han quay va tinh hai toc do banh.
 6. Cap nhat duty motor qua wheel controller.
 
-Khi motion khong chay, `WheelControl_Hold()` yeu cau phanh dong nang. Khi ket thuc doan, trang thai motion duoc phan biet la da den target, da phat hien line end hay fault.
+Khi xe ở trạng thái chờ vạch hoặc đã tới mục tiêu, `WheelControl_Hold()` giữ phanh động năng. Trong trạng thái chờ vạch, bộ điều khiển vẫn đọc cả năm mắt để phát hiện lúc vạch xuất hiện trở lại.
 
 ## 5. Cam bien va odometry
 
 ### 5.1. Nam mat line
 
-ADC1 scan 5 kenh PA0..PA4, DMA luu ket qua. Thu tu vat ly trong code la S1..S5 = PA4, PA3, PA2, PA1, PA0. Moi cam bien duoc chuan hoa bang gia tri BLACK va WHITE rieng:
+ADC1 quét năm kênh PA0 đến PA4 và ghi kết quả qua DMA. Thứ tự vật lý từ S1 đến S5 là PA4, PA3, PA2, PA1, PA0. Firmware lấy trung bình 36 lượt quét cho mỗi mắt rồi chuẩn hóa theo hai giá trị hiệu chuẩn đen và trắng của mắt đó.
 
 $$
 q_i =
@@ -121,12 +122,12 @@ $$
 
 Trong do `q_i = 0` gan voi nen trang va `q_i = 1000` gan voi vach den. Neu `black_i == white_i`, code tra ve 0 de tranh chia cho 0.
 
-Cam bien duoc xem la thay line khi `q_i >= LINE_DETECT_THRESHOLD`. Vi tri line la trung binh co trong so cua cac mat dang active:
+Mắt thấy vạch khi `q_i >= LINE_DETECT_THRESHOLD` (350/1000). Firmware mặc định tính đóng góp của mỗi mắt theo `c_i = max(q_i - 50, 0)` và dùng các đóng góp này để tính trung bình có trọng số của vị trí vạch.
 
 $$
 p =
-\frac{\sum_{i \in A} w_i q_i}
-     {\sum_{i \in A} q_i}
+\frac{\sum_{i \in A} w_i c_i}
+     {\sum_{i \in A} c_i}
 $$
 
 `w_i` hien dat tu -2000 den +2000 tu trai sang phai. Chuyen sang millimet:
@@ -136,9 +137,9 @@ d_{\mathrm{line}} =
 p\frac{\mathrm{ROBOT\_SENSOR\_PITCH\_MM}}{1000}
 $$
 
-Quy uoc trong source: vi tri duong la line ben phai. Neu tong gia tri active bang 0, cam bien bao `LINE_LOST`.
+Vị trí dương nghĩa là vạch nằm bên phải. Firmware báo `LINE_LOST` khi không có mắt nào phát hiện vạch. Vị trí vạch được lọc EMA với hệ số 0,55 trước khi đưa vào bộ điều khiển.
 
-Khi chua chon nhanh (`LINE_PREF_NONE`), code tinh vi tri tren tat ca mat active. Khi chon nhanh trai/phai, code chon blob active ben trai nhat/ben phai nhat. Neu vet active rong hon ba cam bien, code chi lay ba cam bien o phia nhanh da chon.
+Khi chưa chọn nhánh (`LINE_PREF_NONE`), tập `A` gồm cả năm mắt nếu ít nhất một mắt thấy vạch. Khi ưu tiên nhánh trái hoặc phải, firmware chỉ dùng nhóm mắt liền nhau thấy vạch ở phía được chọn. Nếu nhóm rộng hơn ba mắt, firmware lấy ba mắt ngoài cùng về phía đó.
 
 ### 5.2. Encoder va quang duong
 
@@ -211,7 +212,7 @@ Gain hiệu chỉnh của `eC_hat` bằng `L1 + l*L2` theo (5.18). Khi `v_M` t�
 ### Chọn hệ số
 
 - `LINE_STATE_K2` tác động lên sai số ngang tại `M`. `LINE_STATE_K3` tác động lên góc lệch. Theo (5.26), ở vận tốc thiết kế $v_0$, có thể lấy $k_2=\omega_c^2/v_0$ và $k_3=2\zeta_c\omega_c$ để chọn bộ gain thử ban đầu.
-- Với $v_0=500$ mm/s và bộ gain hiện tại, mô hình tuyến tính lý tưởng cho $\omega_c\approx8.94$ rad/s và $\zeta_c\approx0.335$. `OBS_STATE_WN` và `OBS_ZETA` tương ứng với $\omega_o=16$ rad/s và $\zeta_o=0.9$. Tại tốc độ này, $L_2=0.512$ rad/(mm·s) và $L_1\approx5.50$ s⁻¹.
+- Với $v_0=400$ mm/s và bộ gain hiện tại, mô hình tuyến tính lý tưởng cho $\omega_c=6$ rad/s và $\zeta_c=0.5$. Bộ quan sát dùng $\omega_o=18$ rad/s và $\zeta_o=0.95$. Tại tốc độ này, $L_2=0.81$ rad/(mm·s) và $L_1+lL_2=34.2$ s⁻¹.
 - `AGV_Motion` giới hạn thêm lệnh quay theo $|\omega|\leq 2v_{\rm cmd}/W$ để bánh trong không có tốc độ đặt âm. Vận tốc tiến đến từ motion profile và hệ số giảm tốc theo độ lệch vạch.
 - Chứng minh Lyapunov trong Chương 5 xét đoạn thẳng, tốc độ tiến dương không đổi và phản hồi trạng thái lý tưởng. Trên cua, góc tiếp tuyến thay đổi và luật hiện hành không có bù độ cong của vạch. Đánh giá đáp ứng trên cua bằng mô phỏng và thử xe.
 
@@ -224,13 +225,23 @@ Dùng Python 3 và GCC cho máy tính. Ví dụ PowerShell với GCC (MSYS2 UCRT
 ```powershell
 python Tools/Python/Sim/build.py build/sim/chapter5.exe
 python Tools/Python/Sim/build.py build/sim/kanayama.exe '-DLINE_LAW=LINE_LAW_KANAYAMA'
+.\build\sim\chapter5.exe csv=build/sim/red.csv
+.\build\sim\chapter5.exe blue csv=build/sim/blue.csv
+.\build\sim\chapter5.exe blue start=1200 csv=build/sim/shifted-start.csv
+.\build\sim\chapter5.exe scale=0.85 csv=build/sim/encoder-scale.csv
+.\build\sim\chapter5.exe v line-end=600 csv=build/sim/short-line.csv
+.\build\sim\chapter5.exe line-end=600 line-return-ms=1000 csv=build/sim/line-return.csv
 .\build\sim\chapter5.exe blue offset=-15 heading=-8 csv=build/sim/chapter5.csv
 .\build\sim\kanayama.exe blue offset=-15 heading=-8
 ```
 
 Để thử giá trị khác, truyền `-DLINE_STATE_K2=…`, `-DLINE_STATE_K3=…`, `-DOBS_STATE_WN=…` hoặc `-DAGV_CRUISE_SPEED_MM_S=…` khi build mô phỏng. `offset` là độ lệch ban đầu của `C` tính bằng mm, `heading` tính bằng độ, cả hai dương về phải. `L` và `W` thay đổi kích thước của xe mô phỏng để thử sai lệch so với cấu hình firmware. `blue` chọn nhánh xanh, mặc định là nhánh đỏ.
 
-Bảng ghi trung bình RMS của 7 tình huống ở mỗi tốc độ hành trình, với gia tốc và giảm tốc 500 mm/s². Các tình huống gồm hai nhánh, lệch ban đầu, sai lệch kích thước và sai khác động cơ. Sai số tính theo khoảng cách từ tâm dãy mắt đến tim vạch trên đường dự kiến khi còn bám line.
+Tham số `start=1200` đặt xe gần vạch tải hơn 1.200 mm. Mô phỏng phanh ở vạch khi encoder mới đi khoảng 792 mm. Với `scale=0.85`, xe đi qua các giới hạn quãng đường cũ và vẫn phanh theo cảm biến ở cả hai điểm dừng. Hai lượt chạy mặc định đi đúng nhánh sau khi giữ phanh 1.000 ms kể từ lúc xác nhận màu.
+
+Tham số `line-end=600` đặt điểm hết vạch trên đoạn thẳng, cách vị trí xuất phát danh nghĩa 600 mm. Xe phanh và giữ trạng thái chờ vạch. Thêm `line-return-ms=1000` để mô phỏng vạch xuất hiện trở lại sau 1 giây và kiểm tra xe tiếp tục tới điểm tải hàng.
+
+Bảng dưới đây lưu kết quả so sánh hai luật bám line trước khi đổi điểm dừng tải hàng. Số liệu là RMS trung bình của 7 tình huống ở mỗi tốc độ hành trình, với gia tốc và giảm tốc 500 mm/s². Các tình huống gồm hai nhánh, lệch ban đầu, sai lệch kích thước và sai khác động cơ. Sai số tính theo khoảng cách từ tâm dãy mắt đến tim vạch trên đường dự kiến khi còn bám line.
 
 | Tốc độ hành trình đặt (mm/s) | RMS luật cũ (mm) | RMS luật (5.27) (mm) |
 |---:|---:|---:|
@@ -239,13 +250,13 @@ Bảng ghi trung bình RMS của 7 tình huống ở mỗi tốc độ hành tr�
 | 400 | 6.70 | 3.40 |
 | 500 | 7.24 | 4.68 |
 
-Bộ gain trên hoàn thành 28/28 lượt và không mất vạch trong khoảng bám được tính. Mô phỏng dùng mô hình động cơ bậc nhất, encoder và dãy cảm biến giả lập. Kết quả dùng để chọn bộ gain khởi đầu cho xe thật.
+Trong đợt so sánh này, luật (5.27) hoàn thành 28/28 lượt và không mất vạch trong khoảng bám được tính. Mô phỏng dùng mô hình động cơ bậc nhất, encoder và dãy cảm biến giả lập.
 
 ## 7. Quy dao van toc va dong hoc hai banh
 
 ### 7.1. Motion profile dung theo quang duong
 
-Trong `App/Motion_Profile/motion_profile.c`, sai so con lai:
+Trong `App/Motion_Profile/motion_profile.c`, các đoạn dừng theo encoder như test chạy thẳng dùng sai số quãng đường còn lại. Các đoạn nhiệm vụ dùng cùng giới hạn tăng giảm tốc để giữ vận tốc được đặt cho tới khi có tín hiệu dừng.
 
 $$
 e = s_{\mathrm{target}}-s
@@ -411,13 +422,11 @@ $$
 Blue \iff 10\sum B > D\sum R
 $$
 
-Trong code `D = LOAD_COLOR_DOMINANCE_X10`; neu khong dat ben nao thi mau chua phan biet duoc va lay lai mau. Kenh G duoc doc va cong nhung khong dung trong quy tac do/xanh cua `LoadDetect`.
-
-**Luu y khac biet:** comment trong `robot_config.h` ghi nguong mau 1.3 lan, nhung `LOAD_COLOR_DOMINANCE_X10 = 12` va cong thuc thuc thi tuong ung 1.2 lan. Ngoai ra `TCS34725_ClassifyColor()` trong driver la helper khac; nhiem vu chinh dung bo phan loai rieng trong `LoadDetect_Classify()`.
+Nhiệm vụ dùng `D = LOAD_COLOR_DOMINANCE_X10 = 13`. Tổng R phải vượt 1,3 lần tổng B để xác nhận hàng đỏ và ngược lại để xác nhận hàng xanh. Nếu cả hai điều kiện đều chưa đạt, firmware lấy mẫu lại. Chế độ test màu dùng hàm `TCS34725_ClassifyColor()` của driver.
 
 ## 10. Cac thong so cau hinh
 
-Thong so chinh nam trong `App/Robot_Config/robot_config.h`; calibration 5 mat line nam trong `BSP/Line_Sensor/line_sensor.h`.
+Thông số chính nằm trong `App/Robot_Config/robot_config.h`. Ngưỡng dò line và các giá trị hiệu chuẩn dự phòng nằm trong `BSP/Line_Sensor/line_sensor.h`. Hiệu chuẩn đo trên xe được lưu vào flash.
 
 ### Chu ky va co khi
 
@@ -450,23 +459,21 @@ Thong so chinh nam trong `App/Robot_Config/robot_config.h`; calibration 5 mat li
 
 | Macro | Y nghia | Gia tri hien tai |
 |---|---|---:|
-| `AGV_CRUISE_SPEED_MM_S` | Toc do cruise mac dinh | 500 mm/s |
+| `AGV_CRUISE_SPEED_MM_S` | Tốc độ hành trình mặc định | 400 mm/s |
 | `AGV_ACCEL_MM_S2` | Gioi han tang toc | 500 mm/s^2 |
 | `AGV_DECEL_MM_S2` | Giam toc thong thuong | 500 mm/s^2 |
-| `AGV_END_DECEL_MM_S2` | Giam toc khi da latch cuoi line | 1500 mm/s^2 |
 | `AGV_POS_GAIN_KS` | He so luat dung tuyen tinh gan dich | 8 |
 | `AGV_STOP_FLOOR_MM_S` | Toc do floor motion profile | 30 mm/s |
 | `AGV_STOP_TOL_MM` | Sai so vi tri xem la da den | 1 mm |
 | `AGV_MIN_TRACK_SPEED_MM_S` | Toc do toi thieu khi bam line | 100 mm/s |
 | `AGV_CURVE_SLOW_GAIN` | Muc giam toc theo do lech | 0.30 |
 | `AGV_CURVE_SLOW_REF_MM` | Do lech de dat muc giam toc toi da | 35 mm |
-| `LINE_STATE_K2`, `LINE_STATE_K3` | Gain ngang tai M va gain goc cua (5.27) | 0.16 rad/(s·mm), 6 rad/s |
-| `OBS_STATE_WN`, `OBS_ZETA` | Tan so rieng va he so tat dan cua bo quan sat | 16 rad/s, 0.9 |
+| `LINE_STATE_K2`, `LINE_STATE_K3` | Gain ngang tại M và gain góc của (5.27) | 0,09 rad/(s·mm), 6 rad/s |
+| `OBS_STATE_WN`, `OBS_ZETA` | Tần số riêng và hệ số tắt dần của bộ quan sát | 18 rad/s, 0,95 |
 | `OBS_V_MIN_MM_S` | Moc toc do de giam hieu chinh goc | 150 mm/s |
 | `OBS_INNOV_MAX_MM`, `OBS_THETA_MAX_RAD` | Gioi han sai lech do du doan va goc uoc luong | 12 mm, 0.8 rad |
 | `LINE_LOST_HOLD_S` | Thoi gian giu omega khi mat line | 0.15 s |
 | `LINE_OMEGA_MAX` | Gioi han toc do quay line controller | 10 rad/s |
-| `AGV_LOST_TIMEOUT_S` | Timeout mat line ngoai vung cuoi | 0.40 s |
 
 ### Line sensor, mau va duong nhiem vu
 
@@ -478,17 +485,16 @@ Thong so chinh nam trong `App/Robot_Config/robot_config.h`; calibration 5 mat li
 | `LOAD_PRESENT_PCT`, `LOAD_PRESENT_DELTA` | Nguong thay doi Clear de phat hien hang. |
 | `LOAD_CONFIRM_MS` | Thoi gian phai on dinh truoc khi chot hang/mau. |
 | `LOAD_SAMPLE_PERIOD_MS` | Chu ky doc TCS34725 tu state machine. |
-| `LOAD_COLOR_DOMINANCE_X10` | He so so sanh tong R va B. |
-| `AGV_LOAD_ZONE_DIST_MM` | Quang duong toi khu vuc hang. |
-| `AGV_END_PATH_LENGTH_MM` | Quang duong danh nghia den cuoi line. |
-| `AGV_END_SLOW_DIST_MM`, `AGV_END_SLOW_SPEED_MM_S` | Vung va toc do cham truoc dich. |
-| `AGV_END_OVERRUN_MM` | Gioi han chay qua target khi chua thay line end. |
-| `AGV_END_DETECT_MARGIN_MM` | Cho phep phat hien cuoi line som hon target. |
-| `AGV_END_CONFIRM_SAMPLES` | So lan cap nhat line lost de xac nhan end. |
-| `AGV_END_EXTRA_MM` | Quang duong them sau khi latch line end. |
-| `AGV_BRANCH_RED`, `AGV_BRANCH_BLUE` | Anh xa mau hang sang nhanh trai/phai. |
+| `LOAD_COLOR_DOMINANCE_X10` | Hệ số so sánh tổng R và B. Giá trị 13 tương ứng với 1,3 lần. |
+| `AGV_LOAD_ZONE_DIST_MM` | Vạch ngang tải hàng cách điểm xuất phát 2.000 mm. |
+| `AGV_LOAD_SLOW_DIST_MM`, `AGV_LOAD_SLOW_SPEED_MM_S` | Bắt đầu giảm tốc trước vạch 250 mm, với tốc độ tiếp cận đặt 120 mm/s. |
+| `AGV_LOAD_MARKER_BLACK_THRESHOLD`, `AGV_LOAD_MARKER_CONFIRM_SAMPLES` | Ngưỡng đen 700/1000 với hai lần cập nhật liên tiếp để xác nhận vạch. |
+| `AGV_END_PATH_LENGTH_MM` | Quãng đường danh nghĩa 4.710 mm dùng để tính mốc giảm tốc sau khi tải hàng. |
+| `AGV_END_SLOW_DIST_MM`, `AGV_END_SLOW_SPEED_MM_S` | Bắt đầu giảm tốc trước mốc danh nghĩa 150 mm, với tốc độ tiếp cận đặt 150 mm/s. |
+| `AGV_LINE_PAUSE_SAMPLES`, `AGV_LINE_RESUME_SAMPLES` | Hai chu kỳ liên tiếp mất vạch để phanh hoặc thấy lại vạch để chạy tiếp. |
+| `AGV_BRANCH_RED`, `AGV_BRANCH_BLUE` | Hàng đỏ đi nhánh trái và hàng xanh đi nhánh phải. |
 | `AGV_START_DELAY_MS` | Tre truoc khi khoi hanh. |
-| `AGV_LOAD_SETTLE_MS` | Thoi gian cho sau khi doc xong hang. |
+| `AGV_LOAD_SETTLE_MS` | Chờ 1.000 ms sau khi xác nhận hàng và màu. |
 
 Khong nen thay `ROBOT_CONTROL_PERIOD_MS` ma bo quen `ROBOT_CONTROL_DT_S`; tuong tu, cac thong so co khi can phu hop voi kich thuoc robot that.
 
@@ -500,23 +506,23 @@ Chon mode bang macro `APP_MODE` trong `Core/Src/main.c`, build va nap firmware l
 |---:|---|---|
 | 0 | `APP_MODE_MISSION` | Nhiem vu day du. |
 | 1 | `APP_MODE_ENCODER_TEST` | Dung motor, xoay tay tung banh, xem count/chieu/distance. |
-| 2 | `APP_MODE_SPEED_TEST` | Gui cac muc ref 0, 150, 300, 100 mm/s va in toc do/duty hai banh. |
-| 3 | `APP_MODE_STRAIGHT_TEST` | Chay thang 1000 mm, cruise 250 mm/s. |
-| 4 | `APP_MODE_FOLLOW_TEST` | Bam line doan 3000 mm. |
+| 2 | `APP_MODE_SPEED_TEST` | Đặt lần lượt 0, 150, 500 và 100 mm/s, đồng thời in tốc độ và duty hai bánh. |
+| 3 | `APP_MODE_STRAIGHT_TEST` | Chạy thẳng 2.000 mm với tốc độ hành trình đặt 500 mm/s. |
+| 4 | `APP_MODE_FOLLOW_TEST` | Bám line tối đa 3.000 mm, tạm dừng trên nền trắng và chạy tiếp khi thấy lại vạch. |
 | 5 | `APP_MODE_LINE_SENSOR_TEST` | In RAW, normalized, vi tri va line status. |
 | 6 | `APP_MODE_COLOR_TEST` | In RGB/C va ket qua classifier helper cua TCS34725. |
 | 7 | `APP_MODE_DUTY_TEST` | Do model duty-toc do cho trai/phai va tien/lui. |
-| 8 | `APP_MODE_LINE_CALIB` | Đo nền trắng và vạch đen cho 5 mắt, lưu hiệu chuẩn vào flash. |
+| 8 | `APP_MODE_LINE_CALIB` | Chế độ hiệu chuẩn, xe đứng yên sau khi kiểm tra hoặc cập nhật hiệu chuẩn lúc khởi động. |
 
 Trinh tu hieu chuan de de khoanh vung loi:
 
-1. Dùng mode hiệu chuẩn (`8`) trên đúng nền và vạch. Dùng mode cảm biến (`5`) để kiểm tra thứ tự S1–S5 và `POS` dương khi vạch nằm bên phải xe.
+1. Dùng mode hiệu chuẩn (`8`) và nhấn NRST để đo lại. Đặt cả năm mắt trên nền trắng khi LED PC13 nháy chậm. Khi LED nháy nhanh, đặt một miếng đen phủ cả năm mắt. Firmware cần khoảng 10 giây ổn định cho mỗi mặt rồi lưu giá trị vào flash. Dùng mode cảm biến (`5`) để kiểm tra thứ tự S1–S5 và `POS` dương khi vạch nằm bên phải xe.
 2. **Encoder (`1`)**: xoay tay tung banh dung chieu; count phai tang khi banh quay theo chieu tien da quy uoc. Xac minh encoder trai/phai khong bi doi.
 3. **Model motor (`7`)**: chi test khi ke banh khoi san; chay het ca bon to hop motor/chieu, dung `GAIN/DB` in ra de cap nhat config.
 4. **Vong toc do (`2`)**: so sanh `ref`, `vL`, `vR`, duty. Sau khi model feed-forward on dinh moi tinh chinh PI.
 5. **Chay thang (`3`)**: kiem tra dau encoder, toc do hai banh va odometry.
-6. Đo lại `ROBOT_TRACK_WIDTH_MM` và `ROBOT_SENSOR_DIST_MM`. Đặt `AGV_CRUISE_SPEED_MM_S` ở 250 mm/s cho bản test mode (`4`). Chạy trên đoạn thẳng với độ lệch nhẹ về hai phía, rồi qua cua và tăng dần đến tốc độ nhiệm vụ 500 mm/s khi xe bám ổn định. Dùng cùng vạch và điều kiện khởi đầu khi so sánh hai bộ gain. Nếu `w100` đổi dấu nhanh theo `th1000` trong khi `d10` ít đổi, thử giảm `OBS_STATE_WN`. Nếu hồi tâm chậm, tăng `LINE_STATE_K2` từng bước nhỏ và theo dõi dao động. Nếu sai số vượt qua tim vạch nhiều lần và `w100` chưa chạm giới hạn, thử tăng `LINE_STATE_K3`.
-7. **Nhiem vu (`0`)**: cuoi cung moi chinh quang duong khu hang, nhanh mau va diem ket thuc.
+6. Đo lại `ROBOT_TRACK_WIDTH_MM` và `ROBOT_SENSOR_DIST_MM`. Đặt `AGV_CRUISE_SPEED_MM_S` ở 250 mm/s cho bản test mode (`4`). Chạy trên đoạn thẳng với độ lệch nhẹ về hai phía, rồi qua cua và tăng dần đến tốc độ nhiệm vụ 400 mm/s khi xe bám ổn định. Dùng cùng vạch và điều kiện khởi đầu khi so sánh hai bộ gain. Nếu `w100` đổi dấu nhanh theo `th1000` trong khi `d10` ít đổi, thử giảm `OBS_STATE_WN`. Nếu hồi tâm chậm, tăng `LINE_STATE_K2` từng bước nhỏ và theo dõi dao động. Nếu sai số vượt qua tim vạch nhiều lần và `w100` chưa chạm giới hạn, thử tăng `LINE_STATE_K3`.
+7. Trong mode nhiệm vụ (`0`), kiểm tra xe giảm tốc và báo `AT LOAD ZONE` khi dừng tại vạch. Đặt từng màu hàng để kiểm tra `CARGO: RED` hoặc `CARGO: BLUE`, thời gian giữ phanh và nhánh xe đi.
 
 `APP_MODE_MOTOR_TEST` chua duoc khai bao trong `main.c`; `Test/Motor_Test/motor_test.c` co ham test motor rieng nhung khong duoc goi boi cac nhanh mode hien tai.
 
@@ -537,7 +543,6 @@ Float trong mot so log duoc nhan scale va ep sang so nguyen de phu hop cau hinh 
 
 - Cac gia tri BLACK/WHITE trong `line_sensor.h` duoc ghi la vi du; can calib tren dung mat san va chieu cao cam bien.
 - `ENCODER_TEST` comment trong source noi mot vong banh tuong ung khoang 100 mm, nhung cau hinh hien tai (`circumference = 200 mm`, 1320 count/vong) tinh ra 200 mm/vong. Hay do lai chu vi va cap nhat comment/cau hinh theo banh that.
-- `LOAD_COLOR_DOMINANCE_X10 = 12` la nguong 1.2 lan trong cong thuc, trong khi comment ghi 1.3 lan.
 - Classifier test mode 6 khac classifier nhiem vu: `TCS34725_ClassifyColor()` so ty le R tren tong RGB, trong khi `LoadDetect` so sanh R voi B theo nguong dominance.
 - `MOTOR_LEFT_REVERSE`/`MOTOR_RIGHT_REVERSE` duoc ap dung trong API duty; API speed truc tiep (`Motor_SetSpeed`) khong su dung cac macro nay.
 - Bao dam cap nhat dung encoder sign, motor direction va thuat toan nhan dang nhanh truoc khi tang toc do xe.

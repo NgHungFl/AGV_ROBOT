@@ -22,24 +22,23 @@ static LoadColor_t cargo = LOAD_COLOR_NONE;
 
 static const AGV_Segment_t seg_to_load =
 {
-    .target_mm        = AGV_LOAD_ZONE_DIST_MM,
-    .cruise_mm_s      = AGV_CRUISE_SPEED_MM_S,
-    .line_follow      = 1,
-    .stop_on_line_end = 0,
-    .slow_dist_mm     = 0.0f,
-    .slow_speed_mm_s  = 0.0f,
-    .overrun_mm       = 0.0f
+    .target_mm           = AGV_LOAD_ZONE_DIST_MM,
+    .cruise_mm_s         = AGV_CRUISE_SPEED_MM_S,
+    .line_follow         = 1,
+    .use_cruise_profile  = 1,
+    .stop_on_load_marker = 1,
+    .slow_dist_mm        = AGV_LOAD_SLOW_DIST_MM,
+    .slow_speed_mm_s     = AGV_LOAD_SLOW_SPEED_MM_S
 };
 
 static const AGV_Segment_t seg_to_end =
 {
-    .target_mm        = AGV_END_PATH_LENGTH_MM,
-    .cruise_mm_s      = AGV_CRUISE_SPEED_MM_S,
-    .line_follow      = 1,
-    .stop_on_line_end = 1,
-    .slow_dist_mm     = AGV_END_SLOW_DIST_MM,
-    .slow_speed_mm_s  = AGV_END_SLOW_SPEED_MM_S,
-    .overrun_mm       = AGV_END_OVERRUN_MM
+    .target_mm          = AGV_END_PATH_LENGTH_MM,
+    .cruise_mm_s        = AGV_CRUISE_SPEED_MM_S,
+    .line_follow        = 1,
+    .use_cruise_profile = 1,
+    .slow_dist_mm       = AGV_END_SLOW_DIST_MM,
+    .slow_speed_mm_s    = AGV_END_SLOW_SPEED_MM_S
 };
 
 /* ================= NOI BO ================= */
@@ -112,8 +111,6 @@ HAL_StatusTypeDef AGV_Mission_Init(I2C_HandleTypeDef *hi2c)
 
     color_ok = (status == HAL_OK) ? 1U : 0U;
 
-    AGV_Motion_SetBranch(LINE_PREF_NONE);
-
     Mission_SetState(MISSION_WAIT_START);
 
     return status;
@@ -163,11 +160,6 @@ void AGV_Mission_Run(void)
                 LoadDetect_Reset();
                 Mission_SetState(MISSION_WAIT_LOAD);
             }
-            else if (motion == AGV_MOTION_FAULT)
-            {
-                BSP_UART_Printf("FAULT WHILE GO LOAD\r\n");
-                Mission_SetState(MISSION_FAULT);
-            }
 
             break;
 
@@ -189,32 +181,16 @@ void AGV_Mission_Run(void)
 
             if ((HAL_GetTick() - state_tick) >= AGV_LOAD_SETTLE_MS)
             {
-                AGV_Motion_SetBranch(
-                    (cargo == LOAD_COLOR_RED) ? AGV_BRANCH_RED : AGV_BRANCH_BLUE);
-
-                AGV_Motion_Start(&seg_to_end);
+                AGV_Segment_t route = seg_to_end;
+                route.branch_at_fork =
+                    (cargo == LOAD_COLOR_RED) ? AGV_BRANCH_RED : AGV_BRANCH_BLUE;
+                AGV_Motion_Start(&route);
                 Mission_SetState(MISSION_GO_END);
             }
 
             break;
 
         case MISSION_GO_END:
-
-            if (motion == AGV_MOTION_LINE_END)
-            {
-                BSP_UART_Printf("DONE, END AT S=%ld mm\r\n",
-                                (long)AGV_Motion_GetEndDistance());
-                Mission_SetState(MISSION_DONE);
-            }
-            else if (motion == AGV_MOTION_FAULT)
-            {
-                BSP_UART_Printf("FAULT WHILE GO END\r\n");
-                Mission_SetState(MISSION_FAULT);
-            }
-
-            break;
-
-        case MISSION_DONE:
         case MISSION_FAULT:
         default:
 

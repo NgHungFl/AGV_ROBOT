@@ -7,6 +7,10 @@
 /* Bat dau quy dao: dung tai quang duong target_mm (tinh tu luc bat dau segment) */
 void MotionProfile_Start(float target_mm, float cruise_mm_s);
 
+/* Bat dau quy dao van toc, dung khi bo dieu phoi nhan tin hieu cam bien. */
+void MotionProfile_StartCruise(float cruise_mm_s);
+void MotionProfile_ResetSpeed(void);
+
 void MotionProfile_SetTarget(float target_mm);
 void MotionProfile_SetCruise(float cruise_mm_s);
 void MotionProfile_SetDecel(float decel_mm_s2);

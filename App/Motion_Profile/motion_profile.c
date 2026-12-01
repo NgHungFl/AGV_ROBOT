@@ -25,6 +25,7 @@ static float   cruise_spd  = 0.0f;
 static float   decel       = AGV_DECEL_MM_S2;
 static float   v_ref       = 0.0f;
 static uint8_t done        = 1;
+static uint8_t has_target  = 0;
 
 void MotionProfile_Start(float target_mm, float cruise_mm_s)
 {
@@ -33,6 +34,18 @@ void MotionProfile_Start(float target_mm, float cruise_mm_s)
     decel      = AGV_DECEL_MM_S2;
     v_ref      = 0.0f;
     done       = 0;
+    has_target = 1;
+}
+
+void MotionProfile_StartCruise(float cruise_mm_s)
+{
+    MotionProfile_Start(0.0f, cruise_mm_s);
+    has_target = 0;
+}
+
+void MotionProfile_ResetSpeed(void)
+{
+    v_ref = 0.0f;
 }
 
 void MotionProfile_SetTarget(float target_mm)
@@ -62,8 +75,7 @@ float MotionProfile_GetTarget(void)
 
 float MotionProfile_Update(float s, float dt)
 {
-    float e = target_pos - s;
-    float v_des;
+    float v_des = cruise_spd;
     float dv;
 
     if (done)
@@ -71,30 +83,19 @@ float MotionProfile_Update(float s, float dt)
         return 0.0f;
     }
 
-    /* Da den dich */
-    if (e <= AGV_STOP_TOL_MM)
+    if (has_target)
     {
-        v_ref = 0.0f;
-        done  = 1;
-        return 0.0f;
-    }
+        const float e = target_pos - s;
 
-    /* Van toc mong muon theo luat Lyapunov */
-    v_des = sqrtf(2.0f * decel * e);
+        if (e <= AGV_STOP_TOL_MM)
+        {
+            v_ref = 0.0f;
+            done  = 1;
+            return 0.0f;
+        }
 
-    if (v_des > (AGV_POS_GAIN_KS * e))
-    {
-        v_des = AGV_POS_GAIN_KS * e;
-    }
-
-    if (v_des > cruise_spd)
-    {
-        v_des = cruise_spd;
-    }
-
-    if (v_des < AGV_STOP_FLOOR_MM_S)
-    {
-        v_des = AGV_STOP_FLOOR_MM_S;
+        v_des = fminf(cruise_spd, fminf(sqrtf(2.0f * decel * e), AGV_POS_GAIN_KS * e));
+        v_des = fmaxf(v_des, AGV_STOP_FLOOR_MM_S);
     }
 
     /* Gioi han gia toc cua van toc mong muon */

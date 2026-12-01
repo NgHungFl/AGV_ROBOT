@@ -19,7 +19,7 @@
 #define ROBOT_WHEEL_CIRCUMFERENCE_MM   200.0f
 
 /* Khoang cach giua 2 banh (tam banh - tam banh) - PHAI DO */
-#define ROBOT_TRACK_WIDTH_MM           200.0f
+#define ROBOT_TRACK_WIDTH_MM           210.0f
 
 /* l: khoang cach tu trung diem 2 banh (M) den tam day mat (C). Bao cao: 45.5 mm */
 #define ROBOT_SENSOR_DIST_MM           45.5f
@@ -105,9 +105,6 @@
 #define AGV_ACCEL_MM_S2                500.0f
 #define AGV_DECEL_MM_S2                500.0f
 
-/* Phanh gap khi gap cuoi line */
-#define AGV_END_DECEL_MM_S2            1500.0f
-
 /* He so K_s cua luat vi tri: v = K_s * e (vung cuoi) */
 #define AGV_POS_GAIN_KS                8.0f
 
@@ -123,9 +120,6 @@
 /* Giam toc khi lech line lon */
 #define AGV_CURVE_SLOW_GAIN            0.3f
 #define AGV_CURVE_SLOW_REF_MM          35.0f
-
-/* Mat line qua lau (ngoai vung cuoi) thi bao loi */
-#define AGV_LOST_TIMEOUT_S             0.40f
 
 /* ================= BO DIEU KHIEN BAM LINE (VONG NGOAI, LYAPUNOV) =================
  *
@@ -212,28 +206,25 @@
 
 /* ================= NHIEM VU ================= */
 
-/* Quang duong tu luc xuat phat den diem dung tai hang (sa bo: 2000 mm) */
-#define AGV_LOAD_ZONE_DIST_MM          2100.0f
+/* Vi tri danh nghia cua vach ngang tai hang, tinh tu luc xuat phat */
+#define AGV_LOAD_ZONE_DIST_MM          2000.0f
+#define AGV_LOAD_SLOW_DIST_MM           250.0f
+#define AGV_LOAD_SLOW_SPEED_MM_S        120.0f
 
-/* Quang duong tu diem tai hang den cuoi line (ly thuyet = 4709 mm,
-   sau do hieu chinh theo so do thuc te) */
-#define AGV_END_PATH_LENGTH_MM         4610.0f
+/* Vach ngang 50 mm cho mau S2/S3/S4 den, S1/S5 duoi nguong marker. */
+#define AGV_LOAD_MARKER_BLACK_THRESHOLD 700U
+#define AGV_LOAD_MARKER_CONFIRM_SAMPLES 2U
+
+/* Diem tai hang som hon 100 mm, giu moc cuoi danh nghia tai 6710 mm */
+#define AGV_END_PATH_LENGTH_MM         4710.0f
 
 /* Vung cham truoc cuoi line */
 #define AGV_END_SLOW_DIST_MM           150.0f
 #define AGV_END_SLOW_SPEED_MM_S        150.0f
 
-/* Neu qua dich them quang nay ma van chua thay cuoi line thi dung */
-#define AGV_END_OVERRUN_MM             200.0f
-
-/* Cho phep nhan biet cuoi line som hon dich nay (sai so odometry) */
-#define AGV_END_DETECT_MARGIN_MM       200.0f
-
-/* So mau lien tiep mat line moi xem la het line */
-#define AGV_END_CONFIRM_SAMPLES        1U
-
-/* Quang duong chay them sau khi phat hien het line */
-#define AGV_END_EXTRA_MM               200.0f
+/* Xac nhan mat line de giu phanh, thay line lai de tiep tuc. */
+#define AGV_LINE_PAUSE_SAMPLES         2U
+#define AGV_LINE_RESUME_SAMPLES        2U
 
 /* Nhanh tren la DO (re trai), nhanh duoi la XANH (re phai).
    Neu sa ban nguoc lai thi doi 2 dong nay. */
@@ -243,6 +234,6 @@
 #define AGV_START_DELAY_MS             3000U
 
 /* Thoi gian cho nguoi rut tay ra sau khi nhan duoc hang */
-#define AGV_LOAD_SETTLE_MS             1500U
+#define AGV_LOAD_SETTLE_MS             1000U
 
 #endif /* ROBOT_CONFIG_H */

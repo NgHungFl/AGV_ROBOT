@@ -38,6 +38,7 @@ static double P_Kl=MOTOR_L_GAIN_FWD, P_Kr=MOTOR_R_GAIN_FWD;
 static double P_DBl=MOTOR_L_DB_FWD, P_DBr=MOTOR_R_DB_FWD;
 static double P_L=ROBOT_SENSOR_DIST_MM, P_W=ROBOT_TRACK_WIDTH_MM, P_wheelScale=1.0;
 static double P_noise=1.0, P_loadTau=1.4, P_loadK=0.92;
+static double P_straight_end_x = -INFINITY;
 static int P_branchBlue=0;
 static int heavy=0; static int P_dark=0;
 static int block_present=0, block_blue=0;
@@ -133,6 +134,7 @@ static void build_track(void){
   for (int i = 0; i < nPoly; ++i) index_track(&poly[i]);
 }
 static int in_black(double qx,double qy){
+  if(qx < P_straight_end_x) return 0;
   if(fabs(qx-1000)<=13 && fabs(qy)<=25) return 1;
   for(int k=0;k<nPoly;k++){
     const Poly *P = &poly[k];
@@ -186,7 +188,8 @@ static void plant(double dt){
 
 int main(int argc,char**argv){
   int seed=1; const char*csv=NULL;
-  double offset = 0.0, heading = 0.0;
+  uint32_t line_return_ms = 0;
+  double start = 0.0, offset = 0.0, heading = 0.0;
   for(int i=1;i<argc;i++){
     if(!strcmp(argv[i],"blue"))P_branchBlue=1;
     else if(!strncmp(argv[i],"seed=",5))seed=atoi(argv[i]+5);
@@ -194,6 +197,9 @@ int main(int argc,char**argv){
     else if(!strncmp(argv[i],"L=",2))P_L=atof(argv[i]+2);
     else if(!strncmp(argv[i],"W=",2))P_W=atof(argv[i]+2);
     else if(!strncmp(argv[i],"scale=",6))P_wheelScale=atof(argv[i]+6);
+    else if(!strncmp(argv[i],"start=",6))start=atof(argv[i]+6);
+    else if(!strncmp(argv[i],"line-end=",9))P_straight_end_x=3000.0-atof(argv[i]+9);
+    else if(!strncmp(argv[i],"line-return-ms=",15))line_return_ms=(uint32_t)strtoul(argv[i]+15, NULL, 10);
     else if(!strncmp(argv[i],"offset=",7))offset=atof(argv[i]+7);
     else if(!strncmp(argv[i],"heading=",8))heading=atof(argv[i]+8);
     else if(!strncmp(argv[i],"noise=",6))P_noise=atof(argv[i]+6);
@@ -203,7 +209,7 @@ int main(int argc,char**argv){
   srand(seed); build_track();
   block_blue=P_branchBlue;
   PSI = M_PI - heading * M_PI / 180.0;
-  X = 3000.0 - P_L * cos(PSI);
+  X = 3000.0 - start - P_L * cos(PSI);
   Y = offset - P_L * sin(PSI);
   Encoder_Init(); {static ADC_HandleTypeDef ha; LineSensor_Init(&ha);}
   AGV_Motion_Init(); {static I2C_HandleTypeDef hi; AGV_Mission_Init(&hi);};
@@ -219,9 +225,10 @@ int main(int argc,char**argv){
   double maxe_fork=0,maxe_nf=0,maxe=0,maxe_t=0,maxe_x=0,maxe_y=0;
   double sum_sq = 0.0, straight_sq = 0.0, curve_sq = 0.0;
   unsigned samples = 0, straight_samples = 0, curve_samples = 0, lost_ticks = 0;
+  uint32_t paused_since_ms = UINT32_MAX;
   uint32_t finished_ms = 0;
-  int wait_t=-1, ended=0;
-  double loadStopped_bar_x=0;
+  int wait_t=-1;
+  double loadStopped_bar_x=0, pause_s=0;
   for(uint32_t ms=0; ms<150000; ms++){
     sim_ms=ms;
     plant(0.001);
@@ -229,10 +236,10 @@ int main(int argc,char**argv){
     if(control_tick){ update_adc(); AGV_Motion_Tick(); if(verbose>=2 && ms<400){const LineSensor_Data_t*d=LineSensor_GetData();printf("t=%u raw %u %u %u %u %u val %u %u %u %u %u pos=%ld st=%d\n",ms,d->raw[0],d->raw[1],d->raw[2],d->raw[3],d->raw[4],d->value[0],d->value[1],d->value[2],d->value[3],d->value[4],(long)d->position,d->status);} }
     AGV_Mission_Run();
     MissionState_t ms_=AGV_Mission_GetState();
+    const AGV_MotionState_t motion = AGV_Motion_GetState();
     if(ms_==MISSION_WAIT_LOAD){ if(wait_t<0){wait_t=ms; loadStopped_bar_x=X+P_L*cos(PSI);} if(ms-wait_t>1500){block_present=1;heavy=1;} }
     double bx=X+P_L*cos(PSI),by=Y+P_L*sin(PSI);
-    if (control_tick && AGV_Motion_GetState() == AGV_MOTION_RUNNING &&
-        AGV_Motion_GetEndDistance() == 0.0f)
+    if (control_tick && motion == AGV_MOTION_RUNNING)
     {
       int nearest;
       double error_sq = nearest_point(main_, bx, by, INFINITY, &nearest);
@@ -259,13 +266,37 @@ int main(int argc,char**argv){
     {
       fprintf(f, "%u,%.1f,%.1f,%.1f,%.1f,%d,%d,%.2f,%.3f,%.2f,%.4f,%d\n",
               ms, bx, by, AGV_Motion_GetDistance(), (VL + VR) / 2,
-              (int)AGV_Motion_GetState(), (int)ms_, LineTracking_GetError(),
+              (int)motion, (int)ms_, LineTracking_GetError(),
               AGV_Motion_GetOmegaCmd(), LineTracking_GetAxleErrorEst(),
               LineTracking_GetHeadingEst(), (int)LineSensor_GetData()->status);
     }
-    if(ms_==MISSION_DONE||ms_==MISSION_FAULT){
-      if (ended == 0) finished_ms = ms;
-      if (ended++ > 1500) break;
+    if (ms_ == MISSION_FAULT) break;
+    if (motion == AGV_MOTION_WAIT_LINE)
+    {
+      if (paused_since_ms == UINT32_MAX)
+      {
+        paused_since_ms = ms;
+        pause_s = AGV_Motion_GetDistance();
+      }
+
+      const uint32_t pause_duration_ms = ms - paused_since_ms;
+      if (line_return_ms != 0 && isfinite(P_straight_end_x))
+      {
+        if (pause_duration_ms >= line_return_ms)
+        {
+          P_straight_end_x = -INFINITY;
+          paused_since_ms = ms;
+        }
+      }
+      else if (pause_duration_ms >= 1500U)
+      {
+        finished_ms = paused_since_ms;
+        break;
+      }
+    }
+    else
+    {
+      paused_since_ms = UINT32_MAX;
     }
     if(verbose>=3 && ms%1000==0 && ms_==MISSION_WAIT_LOAD) printf("wl t=%u blk=%d base=%u clr=%u\n",ms,block_present,LoadDetect_GetBaseline(),LoadDetect_GetSample()->clear);
   }
@@ -282,8 +313,12 @@ int main(int argc,char**argv){
          straight_samples ? sqrt(straight_sq / straight_samples) : NAN,
          curve_samples ? sqrt(curve_sq / curve_samples) : NAN,
          lost_ticks * ROBOT_CONTROL_PERIOD_MS, finished_ms);
-  printf("end: sai so doc theo line = %+.1f mm (duong = qua cuoi line), ngang = %.1f mm; end_s=%.0f\n",endAlong,endLat,AGV_Motion_GetEndDistance());
+  printf("end: sai so doc theo line = %+.1f mm (duong = qua cuoi line), ngang = %.1f mm; pause_s=%.0f\n",endAlong,endLat,pause_s);
   printf("end pos bar=(%.0f,%.0f) endpoint=(%.0f,%.0f)\n",bx,by,e->x,e->y);
   if(f)fclose(f);
-  return (AGV_Mission_GetState() == MISSION_DONE) ? EXIT_SUCCESS : EXIT_FAILURE;
+  const int stopped = AGV_Motion_GetState() == AGV_MOTION_WAIT_LINE && brake[0] && brake[1] &&
+                      fabs(VL) < 0.1 && fabs(VR) < 0.1;
+  const int at_expected_stop = isfinite(P_straight_end_x) ? bx <= P_straight_end_x + 5.0 :
+    (AGV_Mission_GetState() == MISSION_GO_END && hypot(endAlong, endLat) <= 50.0);
+  return (stopped && at_expected_stop && finished_ms != 0U) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

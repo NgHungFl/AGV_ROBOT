@@ -11,8 +11,7 @@ typedef enum
     MISSION_WAIT_LOAD,
     MISSION_LOAD_SETTLE,
     MISSION_GO_END,
-    MISSION_DONE,
-    MISSION_FAULT
+    MISSION_FAULT = 6
 } MissionState_t;
 
 HAL_StatusTypeDef AGV_Mission_Init(I2C_HandleTypeDef *hi2c);
