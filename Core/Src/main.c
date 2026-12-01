@@ -43,6 +43,7 @@
 #include "motion_test.h"
 #include "line_calib.h"
 #include "line_auto_calib.h"
+#include <math.h>
 
 
 /* USER CODE END Includes */
@@ -107,6 +108,48 @@ static void MX_I2C1_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+#if (APP_MODE == APP_MODE_MISSION) || (APP_MODE == APP_MODE_FOLLOW_TEST)
+static void PrintPlotSample(void)
+{
+  static uint8_t started = 0U;
+  static uint32_t start_tick;
+  static uint32_t last_tick;
+
+  if (AGV_Motion_GetState() == AGV_MOTION_IDLE)
+  {
+    return;
+  }
+
+  const uint32_t now = HAL_GetTick();
+  if (!started)
+  {
+    start_tick = now;
+    started = 1U;
+  }
+  else if ((now - last_tick) < 50U)
+  {
+    return;
+  }
+  last_tick = now;
+
+  const uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  const float left_mm_s = Encoder_GetSpeed(MOTOR_LEFT);
+  const float right_mm_s = Encoder_GetSpeed(MOTOR_RIGHT);
+  const LineSensor_Data_t *line = LineSensor_GetData();
+  const int32_t position = line->position_filtered;
+  const unsigned line_valid = (line->status == LINE_DETECTED);
+  __set_PRIMASK(primask);
+
+  BSP_UART_Printf("PLOT,%lu,%ld,%ld,%ld,%u\r\n",
+                  (unsigned long)(now - start_tick),
+                  lroundf(left_mm_s * (10.0f / ROBOT_MM_S_PER_RPM)),
+                  lroundf(right_mm_s * (10.0f / ROBOT_MM_S_PER_RPM)),
+                  lroundf(LINE_POSITION_TO_MM(position) * 10.0f),
+                  line_valid);
+}
+#endif
 
 /* USER CODE END 0 */
 
@@ -276,6 +319,10 @@ int main(void)
     LineSensor_Update();
     HAL_Delay(100U);
 
+#endif
+
+#if (APP_MODE == APP_MODE_MISSION) || (APP_MODE == APP_MODE_FOLLOW_TEST)
+    PrintPlotSample();
 #endif
 
   }

@@ -539,6 +539,21 @@ Float trong mot so log duoc nhan scale va ep sang so nguyen de phu hop cau hinh 
 
 `Tools/Python/line_sensor_monitor.py` doc output cua line sensor test qua serial; sua `COM_PORT` va baudrate cho dung may. `Tools/Python/color_sensor_monitor.py` la serial monitor don gian; test firmware hien in dong CSV.
 
+### Ghi UART và vẽ đồ thị
+
+Sau khi nạp firmware mới, dùng mode nhiệm vụ (`0`) hoặc test bám line (`4`). Nếu dùng USB–UART 3,3 V, nối `PB10` (TX của xe) vào RX của bộ chuyển đổi và nối chung GND. Đóng serial monitor nếu cổng COM đang được dùng.
+
+Mở PowerShell trong thư mục dự án và thay `COM6` bằng cổng trên máy.
+
+```powershell
+python -m pip install pyserial matplotlib
+python Tools/Python/plot_uart.py COM6 data/run_01.csv
+```
+
+Nếu môi trường `build/telemetry-venv` đã được chuẩn bị, chạy `./build/telemetry-venv/Scripts/python.exe` thay cho `python` và bỏ qua bước cài thư viện.
+
+Chạy lệnh trước khi xe xuất phát. Khi xong, nhấn **Ctrl+C** để lưu `data/run_01.csv` và xuất hai ảnh riêng `data/run_01_rpm.png` (RPM hai bánh) và `data/run_01_do_lech.png` (độ lệch ngang tính bằng mm). Đặt tên CSV mới cho mỗi lượt chạy. Cả hai ảnh có trục thời gian tính bằng giây. Độ lệch dương khi vạch nằm bên phải tâm dãy mắt. Khi mất vạch, CSV để trống giá trị độ lệch.
+
 ## 12. Cac diem can xac minh tren phan cung
 
 - Cac gia tri BLACK/WHITE trong `line_sensor.h` duoc ghi la vi du; can calib tren dung mat san va chieu cao cam bien.
