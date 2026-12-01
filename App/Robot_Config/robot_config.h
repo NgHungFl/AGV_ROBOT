@@ -102,8 +102,8 @@
 /* ================= BO TAO QUY DAO VAN TOC / DUNG VI TRI ================= */
 
 #define AGV_CRUISE_SPEED_MM_S          400.0f
-#define AGV_ACCEL_MM_S2                500.0f
-#define AGV_DECEL_MM_S2                500.0f
+#define AGV_ACCEL_MM_S2                400.0f
+#define AGV_DECEL_MM_S2                400.0f
 
 /* He so K_s cua luat vi tri: v = K_s * e (vung cuoi) */
 #define AGV_POS_GAIN_KS                8.0f
@@ -136,7 +136,7 @@
 #define LINE_LAW                       LINE_LAW_STATE_FEEDBACK
 
 /* Chuong 5: k2 [rad/(s*mm)], k3 [rad/s], w = -k2*e2_hat - k3*sin(e3_hat). */
-#define LINE_STATE_K2                  0.09f
+#define LINE_STATE_K2                  0.1f
 #define LINE_STATE_K3                  6.0f
 
 /* Kanayama:  k2 [rad / mm^2],  k3 [rad / s]   (k2, k3 > 0) */
@@ -150,7 +150,7 @@
 #define LYAP_I_LIMIT                   0.8f        /* rad/s */
 
 /* Bo quan sat (eC, theta): tan so rieng (rad/s) va he so tat dan. */
-#define OBS_STATE_WN                   18.0f       /* Luat Chuong 5 */
+#define OBS_STATE_WN                   16.0f       /* Luat Chuong 5 */
 #define OBS_WN                         12.0f       /* Cac luat cu */
 #define OBS_ZETA                       0.95f
 
@@ -208,8 +208,8 @@
 
 /* Vi tri danh nghia cua vach ngang tai hang, tinh tu luc xuat phat */
 #define AGV_LOAD_ZONE_DIST_MM          2000.0f
-#define AGV_LOAD_SLOW_DIST_MM           250.0f
-#define AGV_LOAD_SLOW_SPEED_MM_S        120.0f
+#define AGV_LOAD_SLOW_DIST_MM           100.0f
+#define AGV_LOAD_SLOW_SPEED_MM_S        200.0f
 
 /* Vach ngang 50 mm cho mau S2/S3/S4 den, S1/S5 duoi nguong marker. */
 #define AGV_LOAD_MARKER_BLACK_THRESHOLD 700U
@@ -219,8 +219,8 @@
 #define AGV_END_PATH_LENGTH_MM         4710.0f
 
 /* Vung cham truoc cuoi line */
-#define AGV_END_SLOW_DIST_MM           150.0f
-#define AGV_END_SLOW_SPEED_MM_S        150.0f
+#define AGV_END_SLOW_DIST_MM           100.0f
+#define AGV_END_SLOW_SPEED_MM_S        200.0f
 
 /* Xac nhan mat line de giu phanh, thay line lai de tiep tuc. */
 #define AGV_LINE_PAUSE_SAMPLES         2U
